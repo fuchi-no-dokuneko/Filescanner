@@ -3,8 +3,15 @@
 import os
 import json
 import argparse
+import hashlib
 
-import os
+
+def calculate_sha256(filepath, chunk_size=1024 * 1024):
+    digest = hashlib.sha256()
+    with open(filepath, 'rb') as file_handle:
+        for chunk in iter(lambda: file_handle.read(chunk_size), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 def scan_directory(directory):
     file_info_list = []
@@ -28,7 +35,8 @@ def scan_directory(directory):
                 file_info = {
                     "path": filepath,
                     "name": file,
-                    "size": size
+                    "size": size,
+                    "sha256": calculate_sha256(filepath)
                 }
                 file_info_list.append(file_info)
             except OSError as e:

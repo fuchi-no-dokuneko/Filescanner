@@ -4,12 +4,18 @@ import json
 import argparse
 from collections import defaultdict
 import hashlib
-import json
-import argparse
-from collections import defaultdict
-import hashlib
 import os
 from multiprocessing import Pool, cpu_count
+
+
+def calculate_sha256(filepath, chunk_size=1024 * 1024):
+    digest = hashlib.sha256()
+    with open(filepath, 'rb') as file_handle:
+        for chunk in iter(lambda: file_handle.read(chunk_size), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def load_file_info(input_file):
     try:
         with open(input_file, 'r', encoding='utf-8') as f:
@@ -18,19 +24,27 @@ def load_file_info(input_file):
         print(f"Error reading file {input_file}: {e}")
         return []
 TEMP = "|"
-def generate_key(name, size):
-    # Create a unique string key by concatenating name and size
-    # Alternatively, use a hash for more uniqueness
-    unique_string = f"{name}{TEMP}{size}"
-    # Optionally, hash the unique_string for a fixed-length key
-    # key_hash = hashlib.sha256(unique_string.encode()).hexdigest()
-    # return key_hash
-    return unique_string  # Using concatenated string as key
+def generate_key(content_hash, size):
+    return f"{content_hash}{TEMP}{size}"
+
+
+def file_key(file_info):
+    content_hash = file_info.get('sha256')
+    if not content_hash:
+        try:
+            content_hash = calculate_sha256(file_info['path'])
+        except (KeyError, OSError) as error:
+            print(f"Skipping unreadable file {file_info.get('path', '<unknown>')}: {error}")
+            return None
+        file_info['sha256'] = content_hash
+    return generate_key(content_hash, file_info['size'])
 
 def find_duplicates(file_info_list):
     duplicates = defaultdict(list)
     for file_info in tqdm(file_info_list):
-        key = generate_key(file_info['name'], file_info['size'])
+        key = file_key(file_info)
+        if key is None:
+            continue
         duplicates[key].append(file_info['path'])
     # Filter out entries that have duplicates (more than one file)
     duplicates = {k: v for k, v in duplicates.items() if len(v) > 1}
@@ -146,8 +160,9 @@ def find_directory_subset_relations(file_info_list, duplicates, threshold=0.8):
 
     Args:
         file_info_list (list): List of dictionaries containing file information.
-                               Each dictionary has keys: 'path', 'name', 'size'.
-        duplicates (dict): Dictionary of duplicates where keys are 'name|size' and
+                               Each dictionary has keys: 'path', 'name', 'size', and
+                               optionally 'sha256' for older scan output.
+        duplicates (dict): Dictionary of duplicates where keys are 'sha256|size' and
                            values are lists of file paths that are duplicates.
         threshold (float): Proportion threshold (0 < threshold ≤ 1.0) to determine
                            subset relationships. Defaults to 0.8.
@@ -177,7 +192,7 @@ def find_directory_subset_relations(file_info_list, duplicates, threshold=0.8):
 
         # Example duplicates dictionary from Program B
         duplicates = {
-            "file1.txt|1024": ["/dir_A/file1.txt", "/dir_B/file1.txt", "/dir_C/file1.txt"],
+            "<sha256>|1024": ["/dir_A/file1.txt", "/dir_B/file1.txt", "/dir_C/file1.txt"],
             # ... more duplicates ...
         }
 
@@ -189,11 +204,13 @@ def find_directory_subset_relations(file_info_list, duplicates, threshold=0.8):
     """
     import random
     
-    # Step 1: Map each 'name|size' to its parent directory (first occurrence)
+    # Step 1: Map each content fingerprint to its parent directory.
     dir_to_name_size = defaultdict(list)
     for file_info in file_info_list:
         dir_name = os.path.dirname(file_info['path'])
-        filekey = generate_key(file_info['name'], file_info['size'])
+        filekey = file_key(file_info)
+        if filekey is None:
+            continue
         dir_to_name_size[dir_name].append(filekey)
     # # print 5 random items
     # print("5 random items from dir_to_name_size:")

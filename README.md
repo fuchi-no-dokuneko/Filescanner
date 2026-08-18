@@ -6,7 +6,7 @@ This repository contains three Python scripts for managing files, detecting dupl
 
 ## 1. Scan Directory (scan.py)
 
-This script scans a directory and generates a JSON file containing file information (e.g., file path, name, and size).
+This script scans a directory and generates a JSON file containing each file's path, name, size, and SHA-256 content hash.
 
 Usage:
     python scan.py <directory> --output <output_file>
@@ -21,7 +21,7 @@ Example:
 
 ## 2. Identify Duplicates and Analyze Files (analy.py)
 
-This script identifies duplicate files, computes total and unique file sizes, detects directory subset relationships, and saves related information.
+This script identifies duplicate files by SHA-256 content hash and size, computes total and unique file sizes, detects directory subset relationships, and saves related information. Older scan files without hashes remain supported when the original files are still readable.
 
 Usage:
     python analy.py <input_file> [--duplicates_output <file>] [--all_duplicates_file <file>] [--unique_files_file <file>] [--threshold <int>]
