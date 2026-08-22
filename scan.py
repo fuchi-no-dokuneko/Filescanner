@@ -1,73 +1,101 @@
-# scan.py
-
-import os
-import json
 import argparse
-import hashlib
+import os
+from pathlib import Path
+import stat
+import sys
+
+from manifest_io import (
+    SCHEMA_VERSION,
+    ManifestError,
+    atomic_write_json,
+    calculate_sha256,
+    safe_output_path,
+    validate_manifest_document,
+)
 
 
-def calculate_sha256(filepath, chunk_size=1024 * 1024):
-    digest = hashlib.sha256()
-    with open(filepath, 'rb') as file_handle:
-        for chunk in iter(lambda: file_handle.read(chunk_size), b''):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-def scan_directory(directory):
+def scan_directory(directory, relative_paths=False, excluded_path=None):
+    root_path = Path(directory).resolve(strict=True)
+    if not root_path.is_dir():
+        raise ManifestError(f"Not a directory: {root_path}")
+    excluded = Path(excluded_path).absolute() if excluded_path else None
     file_info_list = []
     visited_inodes = set()
 
-    for root, dirs, files in os.walk(directory, followlinks=False):
-        for file in files:
-            filepath = os.path.join(root, file)
-            try:
-                st = os.stat(filepath, follow_symlinks=False)
-                # The combination (st.st_dev, st.st_ino) uniquely identifies a file on Unix
-                file_id = (st.st_dev, st.st_ino)
-                
-                if file_id in visited_inodes:
-                    # We've already encountered this exact physical file
-                    continue
-                
-                visited_inodes.add(file_id)
-                
-                size = st.st_size
-                file_info = {
-                    "path": filepath,
-                    "name": file,
-                    "size": size,
-                    "sha256": calculate_sha256(filepath)
-                }
-                file_info_list.append(file_info)
-            except OSError as e:
-                print(f"Error accessing file {filepath}: {e}")
+    def fail_walk(error):
+        raise error
 
+    for root, dirs, files in os.walk(root_path, followlinks=False, onerror=fail_walk):
+        root = Path(root)
+        dirs[:] = sorted(name for name in dirs if not (root / name).is_symlink())
+        for name in sorted(files):
+            filepath = root / name
+            if excluded is not None and filepath.absolute() == excluded:
+                continue
+            file_stat = filepath.lstat()
+            if stat.S_ISLNK(file_stat.st_mode) or not stat.S_ISREG(file_stat.st_mode):
+                continue
+            file_id = (file_stat.st_dev, file_stat.st_ino)
+            if file_id in visited_inodes:
+                continue
+            visited_inodes.add(file_id)
+            manifest_path = (
+                filepath.relative_to(root_path).as_posix()
+                if relative_paths
+                else str(filepath)
+            )
+            file_info_list.append(
+                {
+                    "path": manifest_path,
+                    "name": name,
+                    "size": file_stat.st_size,
+                    "sha256": calculate_sha256(filepath),
+                }
+            )
     return file_info_list
 
 
+def build_manifest(directory, excluded_path=None):
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "files": scan_directory(
+            directory, relative_paths=True, excluded_path=excluded_path
+        ),
+    }
+
+
 def save_to_json(data, output_file):
+    document = (
+        data
+        if isinstance(data, dict)
+        else {"schema_version": SCHEMA_VERSION, "files": data}
+    )
+    destination = atomic_write_json(document, output_file, validate_manifest_document)
+    print(f"File information successfully saved to {destination}")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Scan a directory into a validated SHA-256 manifest."
+    )
+    parser.add_argument("directory", help="Directory to scan")
+    parser.add_argument("--output", default="file_info.json", help="Output manifest")
+    args = parser.parse_args(argv)
+
     try:
-        with open(output_file, 'w', encoding='utf-8') as f:
-            json.dump(data, f, indent=4)
-        print(f"File information successfully saved to {output_file}")
-    except IOError as e:
-        print(f"Error writing to file {output_file}: {e}")
+        output = safe_output_path(args.output)
+        print(f"Scanning directory: {args.directory}")
+        manifest = build_manifest(args.directory, excluded_path=output)
+        print(f"Total files found: {len(manifest['files'])}")
+        save_to_json(manifest, output)
+        return 0
+    except KeyboardInterrupt:
+        print("Scan interrupted; no partial manifest was published.", file=sys.stderr)
+        return 130
+    except (ManifestError, OSError) as error:
+        print(f"Scan failed: {error}", file=sys.stderr)
+        return 1
 
-def main():
-    parser = argparse.ArgumentParser(description="Scan a directory and store file information.")
-    parser.add_argument('directory', help="The directory to scan.")
-    parser.add_argument('--output', default='file_info.json', help="Output JSON file name.")
-    args = parser.parse_args()
-
-    if not os.path.isdir(args.directory):
-        print(f"The provided path '{args.directory}' is not a directory or does not exist.")
-        return
-
-    print(f"Scanning directory: {args.directory}")
-    file_info = scan_directory(args.directory)
-    print(f"Total files found: {len(file_info)}")
-
-    save_to_json(file_info, args.output)
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

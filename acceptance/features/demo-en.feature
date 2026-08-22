@@ -10,7 +10,7 @@ Feature: English key-feature demonstration of Filescanner
       """
     And I run "python scan.py <directory> --output scan.json"
     Then "scan.json" contains a SHA-256 value for every file
-    When I run "python analy.py scan.json --duplicates_output duplicates.json"
+    When I run "python analy.py scan.json --root <directory> --duplicates_output duplicates.json"
     Then identical files with different names appear in one duplicate group
     When I narrate in "en-US" for at least 8 seconds:
       """

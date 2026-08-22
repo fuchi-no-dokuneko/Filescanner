@@ -1,41 +1,70 @@
-# merge.py
-
-import json
-import sys
+import argparse
 import glob
+from pathlib import Path
+import sys
+
+from manifest_io import (
+    SCHEMA_VERSION,
+    ManifestError,
+    atomic_write_json,
+    load_json_limited,
+    safe_output_path,
+    validate_manifest_document,
+)
+
+
+def expand_inputs(patterns):
+    expanded = []
+    for pattern in patterns:
+        matches = sorted(glob.glob(pattern))
+        if not matches:
+            raise ManifestError(f"Input pattern matched no files: {pattern}")
+        expanded.extend(matches)
+    unique = []
+    seen = set()
+    for match in expanded:
+        absolute = str(Path(match).absolute())
+        if absolute not in seen:
+            seen.add(absolute)
+            unique.append(match)
+    return unique
+
+
+def normalize_manifest(document):
+    if isinstance(document, list):
+        document = {"schema_version": SCHEMA_VERSION, "files": document}
+    return validate_manifest_document(document)
+
 
 def merge_json(file_list, output_file="merged.json"):
+    destination = safe_output_path(output_file, tuple(file_list))
+    merged = []
+    for input_file in file_list:
+        merged.extend(normalize_manifest(load_json_limited(input_file)))
+    result = {"schema_version": SCHEMA_VERSION, "files": merged}
+    validate_manifest_document(result)
+    atomic_write_json(result, destination, validate_manifest_document)
+    print(f"Successfully merged {len(file_list)} manifests into {destination}")
+    return destination
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Merge scanner JSON manifests")
+    parser.add_argument("inputs", nargs="+", help="Manifest files or glob patterns")
+    parser.add_argument("-o", "--output", default="merged.json", help="Output manifest")
+    args = parser.parse_args(argv)
+
     try:
-        merged_data = []
-        
-        # Iterate over each file in the file list
-        for file in file_list:
-            with open(file, 'r') as f:
-                data = json.load(f)
-                if not isinstance(data, list):
-                    raise ValueError(f"File {file} does not contain a JSON list at the root level.")
-                merged_data.extend(data)
-        
-        # Write the merged data to an output file
-        with open(output_file, 'w') as fout:
-            json.dump(merged_data, fout, indent=4)
-        
-        print(f"Successfully merged JSON files into {output_file}")
-    except Exception as e:
-        print(f"Error: {e}")
+        files = expand_inputs(args.inputs)
+        merge_json(files, args.output)
+        return 0
+    except KeyboardInterrupt:
+        print("Merge interrupted; no partial manifest was published.", file=sys.stderr)
+        return 130
+    except (ManifestError, OSError) as error:
+        print(f"Merge failed: {error}", file=sys.stderr)
+        return 1
+
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("Usage: python merge.py <file1.json> <file2.json> ... or python merge.py *.json")
-        sys.exit(1)
-    
-    # Use glob to expand wildcard patterns
-    files = []
-    for arg in sys.argv[1:]:
-        files.extend(glob.glob(arg))
-    
-    if not files:
-        print("No JSON files found.")
-        sys.exit(1)
-    
-    merge_json(files)
+    raise SystemExit(main())
