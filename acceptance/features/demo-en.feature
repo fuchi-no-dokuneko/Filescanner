@@ -1,19 +1,26 @@
 @demo @english @cli
 Feature: English key-feature demonstration of Filescanner
 
-  Scenario: Scan a folder and explain a content-based duplicate report
+  Scenario: Scan analyze and merge trustworthy file manifests
     Given I begin a recorded terminal demo
-    And a demonstration directory contains original and copied files
+    And a demonstration source tree contains an original copy and unique file
     When I narrate in "en-US" for at least 8 seconds:
       """
-      Filescanner inventories each physical file with its path, byte size, and SHA-256 content hash before duplicate analysis begins.
+      Filescanner inventories regular files with relative paths, byte sizes, and SHA-256 content hashes. Symbolic links and duplicate hard-link aliases are excluded from the portable scan manifest.
       """
-    And I run "python scan.py <directory> --output scan.json"
-    Then "scan.json" contains a SHA-256 value for every file
-    When I run "python analy.py scan.json --root <directory> --duplicates_output duplicates.json"
-    Then identical files with different names appear in one duplicate group
+    And I scan the demonstration tree
+    Then the demonstration scan lists three verified files
     When I narrate in "en-US" for at least 8 seconds:
       """
-      Matching names and sizes are not enough. Two files are reported together only when their actual content fingerprint matches.
+      Analysis verifies every current file against that manifest before publishing five reports. Identical content is grouped even when filenames differ, while one path from each group is retained.
+      """
+    And I analyze the demonstration scan
+    Then the demonstration reports show one duplicate group and one removable copy
+    When I prepare a second demonstration manifest
+    And I merge the demonstration manifests
+    Then the merged demonstration manifest contains four entries
+    When I narrate in "en-US" for at least 8 seconds:
+      """
+      Merge accepts explicit files or glob patterns and writes the requested output atomically. Invalid, unmatched, or unsafe inputs return a nonzero status without replacing trusted files.
       """
     Then I finish the recorded terminal demo
