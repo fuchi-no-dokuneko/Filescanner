@@ -60,3 +60,5 @@ Run the test suite with:
 ```bash
 python -m pytest -q
 ```
+
+The step-by-step daily UAT and timed English/Cantonese terminal demonstrations live in `acceptance/`. Run `acceptance/run-uat.sh` for real isolated CLI acceptance or pass `--dry-run` to validate every Gherkin binding.

@@ -1,0 +1,5 @@
+scan-cli: Real subprocesses exercise nested and missing roots, relative sorted manifests, requested output, hashes, metadata, self-output exclusion, hard-link deduplication, and symbolic-link exclusion; temporary source trees are fixtures, not mocks.
+analysis-cli: Real subprocesses verify files and exercise duplicate grouping, sizes, parallel mode, threshold, five explicit reports, zero-result behavior, tampering, legacy metadata, traversal, symlinks, and colliding outputs; no modules are mocked.
+merge-cli: Real subprocesses exercise object and legacy-list manifests, explicit/glob inputs, input deduplication, requested output, unmatched patterns, malformed JSON, overwrite refusal, and unchanged trusted inputs; no modules are mocked.
+acceptance-runner: Standard-library parser binds and executes every Gherkin step and writes checklist, summary, and Sonar generic test execution reports; command execution is real and isolated in temporary directories.
+demo-pipelines: English and Traditional Cantonese terminal Gherkin uses real commands, timed narration, and configurable recorder/TTS wrappers; wrappers are optional for dry binding checks.
